@@ -29,16 +29,15 @@
 
   function comboEntries(matrixMap) {
     var keys = Object.keys(matrixMap);
-    var rows = [{}];
+    var rows = [Object.create(null)];
     for (var k = 0; k < keys.length; k++) {
       var key = keys[k];
       var values = matrixMap[key];
       var next = [];
       for (var r = 0; r < rows.length; r++) {
         for (var v = 0; v < values.length; v++) {
-          var row = {};
-          var name;
-          for (name in rows[r]) row[name] = rows[r][name];
+          var row = Object.create(null);
+          Object.keys(rows[r]).forEach(function (name) { row[name] = rows[r][name]; });
           row[key] = values[v];
           next.push(row);
         }
@@ -50,6 +49,21 @@
 
   function comboLabel(combo) {
     return Object.keys(combo).map(function (k) { return k + ' ' + String(combo[k]); }).join(', ');
+  }
+
+  // Labels join axis values with ", " so a value containing that separator
+  // collides. Suffix repeats so every unit in a job has a distinct label and
+  // history stats never merge two different combinations.
+  function uniqueComboLabels(combos) {
+    var seen = {};
+    return combos.map(function (combo) {
+      var base = comboLabel(combo);
+      var label = base;
+      var n = 2;
+      while (seen[label]) { label = base + '~' + n; n++; }
+      seen[label] = true;
+      return label;
+    });
   }
 
   /*
@@ -94,7 +108,7 @@
       return { ok: false, errors: errors, warnings: warnings };
     }
 
-    var jobs = {};
+    var jobs = Object.create(null);
     var order = [];
     for (var i = 0; i < jobIds.length; i++) {
       var id = jobIds[i];
@@ -123,7 +137,12 @@
         if (!needs || needs.some(function (n) { return typeof n !== 'string'; })) {
           errors.push(err('job ' + id + ': needs must be a job id or a list of job ids', null));
         } else {
-          job.needs = needs;
+          var seenNeeds = Object.create(null);
+          job.needs = needs.filter(function (n) {
+            if (seenNeeds[n]) return false;
+            seenNeeds[n] = true;
+            return true;
+          });
         }
       }
 
@@ -177,7 +196,18 @@
               } else if (Object.keys(mx).length === 0) {
                 errors.push(err('job ' + id + ': strategy.matrix is empty; list at least one axis with values', null));
               } else {
-                job.matrix = { axes: Object.keys(mx), combos: comboEntries(mx) };
+                var combos = comboEntries(mx);
+                if (combos.length > 256) {
+                  errors.push(err('job ' + id + ': strategy.matrix expands to ' + combos.length + ' combinations; the hosted runner limit is 256', null));
+                } else if (combos.length === 0) {
+                  errors.push(err('job ' + id + ': strategy.matrix expands to zero combinations; an empty axis list cannot produce a unit', null));
+                } else {
+                  var labels = uniqueComboLabels(combos);
+                  combos.forEach(function (c, ci) {
+                    Object.defineProperty(c, 'label', { value: labels[ci], enumerable: false });
+                  });
+                  job.matrix = { axes: Object.keys(mx), combos: combos };
+                }
               }
             }
           }
@@ -195,7 +225,7 @@
               errors.push(err('job ' + id + ': step ' + (s + 1) + ' must be a mapping with a run: or uses: key', null));
               continue;
             }
-            var step = { name: typeof st.name === 'string' ? st.name : null, run: typeof st.run === 'string' ? st.run : null, uses: typeof st.uses === 'string' ? st.uses : null };
+            var step = { name: typeof st.name === 'string' ? st.name : null, run: typeof st.run === 'string' ? st.run : null, uses: typeof st.uses === 'string' ? st.uses : null, timeoutMinutes: typeof st['timeout-minutes'] === 'number' && st['timeout-minutes'] > 0 ? st['timeout-minutes'] : null };
             if (step.run === null && step.uses === null) {
               errors.push(err('job ' + id + ': step ' + (s + 1) + (step.name ? ' ("' + step.name + '")' : '') + ' needs a run: or uses: key', null));
             }
@@ -238,11 +268,13 @@
       return { ok: false, errors: errors, warnings: warnings };
     }
 
-    // topological waves, cycle detection
-    var remaining = {};
+    // topological waves, cycle detection. Job ids are arbitrary names, so
+    // the bookkeeping maps need null prototypes: placed['constructor'] must
+    // not read an inherited member before the job is placed.
+    var remaining = Object.create(null);
     order.forEach(function (id) { remaining[id] = jobs[id].needs.filter(function (n) { return jobs[n]; }).length; });
     var waves = [];
-    var placed = {};
+    var placed = Object.create(null);
     var guard = 0;
     while (Object.keys(remaining).length > 0 && guard <= order.length + 1) {
       guard++;
@@ -283,7 +315,7 @@
       return [{ jobId: job.id, comboIndex: null, combo: null, label: null, runner: job.runsOn ? job.runsOn[0] : null }];
     }
     return job.matrix.combos.map(function (combo, index) {
-      return { jobId: job.id, comboIndex: index, combo: combo, label: comboLabel(combo), runner: job.runsOn ? job.runsOn[0] : null };
+      return { jobId: job.id, comboIndex: index, combo: combo, label: combo.label || comboLabel(combo), runner: job.runsOn ? job.runsOn[0] : null };
     });
   }
 

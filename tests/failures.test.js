@@ -88,10 +88,11 @@ test('most expensive failing jobs rank by burned billable minutes', () => {
   assert.ok(Math.abs(expensive.jobs[0].share - 71 / 131) < 1e-9);
 });
 
-test('failure rates count runs, not attempts', () => {
+test('failure rates count runs that ended red, not recovered attempts', () => {
   const rates = PP.jobFailureRates(SERVICE.history);
-  assert.ok(Math.abs(rates.integration.rate - 4 / 16) < 1e-9, 'integration failed in 4 of 16 runs');
-  assert.ok(Math.abs(rates.e2e.rate - 3 / 16) < 1e-9, 'e2e failed in 3 of 16 runs even when a retry saved the run');
+  assert.ok(Math.abs(rates.integration.rate - 1 / 16) < 1e-9, 'integration ended red in 1 of 16 runs, got ' + rates.integration.rate);
+  assert.ok(Math.abs(rates.e2e.rate - 2 / 16) < 1e-9, 'e2e ended red in 2 of 16 runs, the third failure was retried green, got ' + rates.e2e.rate);
+  assert.equal(rates.unit.failedRuns, 0, 'every unit failure was recovered by a retry');
   assert.equal(rates['docs-deploy'].failedRuns, 0);
 });
 

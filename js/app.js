@@ -10,6 +10,14 @@
   var root = typeof globalThis !== 'undefined' ? globalThis : {};
   var PP = root.PP;
 
+  // frame-ancestors cannot be delivered by a meta CSP, so the clickjacking
+  // guard lives here: a framed copy navigates the whole tab away.
+  if (typeof window !== 'undefined' && window.self !== undefined && window.top !== window.self) {
+    try { window.top.location.replace(window.self.location.href); } catch (e) { /* cross-origin parent */ }
+    try { document.documentElement.style.display = 'none'; } catch (e) { /* stub dom */ }
+    return;
+  }
+
   function byId(id) { return document.getElementById(id); }
 
   var el = {};
@@ -31,6 +39,8 @@
     bench: null,
     rates: null,
     opts: { pool: 20, bootstrap: 0.5, runsPerDay: 24, daysPerMonth: 30 },
+    insights: null,
+    sweep: null,
     selected: null
   };
 
@@ -40,12 +50,12 @@
   /* formatting */
 
   function fmtMinutes(x) {
-    if (x === null || x === undefined || isNaN(x)) return 'no data';
+    if (x === null || x === undefined || !isFinite(x)) return 'no data';
     return (Math.round(x * 10) / 10) + ' min';
   }
 
   function fmtMoney(x) {
-    if (x === null || x === undefined || isNaN(x)) return 'no data';
+    if (x === null || x === undefined || !isFinite(x)) return 'no data';
     var abs = Math.abs(x);
     var digits = abs > 0 && abs < 0.1 ? 4 : 2;
     var sign = x < 0 ? '-' : '';
@@ -53,12 +63,12 @@
   }
 
   function fmtPct(x, digits) {
-    if (x === null || x === undefined || isNaN(x)) return 'no data';
+    if (x === null || x === undefined || !isFinite(x)) return 'no data';
     return (Math.round(x * 100 * Math.pow(10, digits || 1)) / Math.pow(10, digits || 1)) + '%';
   }
 
   function fmtSeconds(x) {
-    if (x === null || x === undefined) return 'no data';
+    if (x === null || x === undefined || !isFinite(x)) return 'no data';
     return (Math.round(x * 10) / 10) + ' s';
   }
 
@@ -80,7 +90,7 @@
   }
 
   function readControls() {
-    state.opts.pool = Math.max(1, Math.round(numInput('input-pool', 20, 1)));
+    state.opts.pool = Math.min(512, Math.max(1, Math.round(numInput('input-pool', 20, 1))));
     state.opts.runsPerDay = numInput('input-runs-day', 24, 0);
     state.opts.daysPerMonth = numInput('input-days-month', 30, 0);
     state.rates = {
@@ -100,6 +110,7 @@
     state.stats = PPd.unitStatistics(state.model, state.history || { runs: [] });
     state.sim = PPd.simulate(state.model, state.stats, { pool: state.opts.pool, bootstrap: state.opts.bootstrap });
     state.critical = PPd.criticalPath(state.model, state.stats, state.opts.bootstrap);
+    state.model.criticalPath = state.critical; // feeds the graph's critical edge highlight and pulse
     state.cost = PPd.runCost(state.model, state.stats, state.rates, state.opts.bootstrap);
     state.cache = PPd.cacheStats(state.model, state.history || { runs: [] });
     state.clusters = PPd.clusterFailures(state.history || { runs: [] });
@@ -117,6 +128,39 @@
       watchPatterns: state.watchPatterns,
       opts: { runsPerDay: state.opts.runsPerDay, daysPerMonth: state.opts.daysPerMonth, cost: state.cost }
     });
+    var fr = overallFailureRate();
+    state.insights = {
+      health: PPd.healthScore({
+        simulation: state.sim,
+        critical: state.critical,
+        cost: state.cost,
+        cache: state.cache,
+        failureRate: fr ? fr.rate : 0,
+        hasHistory: hasHistory()
+      }),
+      bottlenecks: PPd.bottlenecks({ simulation: state.sim, topN: 5 }),
+      signature: PPd.stateSignature({
+        simulation: state.sim,
+        cost: state.cost,
+        clusters: state.clusters,
+        jobCount: state.model.order.length
+      })
+    };
+    state.sweep = PPd.poolSweep({
+      pools: sweepPoolSizes(),
+      simulate: function (n) { return PPd.simulate(state.model, state.stats, { pool: n, bootstrap: state.opts.bootstrap }); }
+    });
+  }
+
+  /* Pool sizes for the what-if sweep: the usual doubling ladder capped at the
+   * control, with the current pool and the cap itself included. */
+  function sweepPoolSizes() {
+    var max = Math.round(numInput('input-sweep-max', 32, 4));
+    max = Math.min(64, Math.max(4, max));
+    var sizes = [1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64].filter(function (n) { return n <= max; });
+    if (sizes.indexOf(max) === -1) sizes.push(max);
+    if (sizes.indexOf(state.opts.pool) === -1) sizes.push(state.opts.pool);
+    return sizes.sort(function (a, b) { return a - b; });
   }
 
   function hasHistory() {
@@ -134,7 +178,15 @@
         var recs = jobs[ids[j]];
         var bad = false;
         for (var a = 0; a < recs.length; a++) {
-          if (recs[a].s === 'failure' || recs[a].s === 'cancelled') { bad = true; break; }
+          var rec = recs[a];
+          if (rec.s !== 'failure' && rec.s !== 'cancelled') continue;
+          var recovered = false;
+          for (var b = a + 1; b < recs.length; b++) {
+            var s = recs[b];
+            var sameCombo = s.c === undefined ? (rec.c === undefined) : s.c === rec.c;
+            if (s.s === 'success' && sameCombo) { recovered = true; break; }
+          }
+          if (!recovered) { bad = true; break; }
         }
         if (bad) { failed++; break; }
       }
@@ -337,7 +389,7 @@
         { value: id },
         { value: job.runsOn[0] + ' at ' + kind + ' rate' },
         { value: row.minutes + ' min', className: 'num' },
-        { value: '$' + unit.rate.toFixed(4) + '/min', className: 'num' },
+        { value: unit ? '$' + unit.rate.toFixed(4) + '/min' : 'no data', className: 'num' },
         { value: fmtMoney(row.cost), className: 'num' },
         { value: fmtPct(row.cost / state.cost.perRun), className: 'num' }
       ]));
@@ -549,6 +601,82 @@
     }
   }
 
+  function renderInsights() {
+    if (!state.insights || !state.sweep) return;
+    var h = state.insights.health;
+    var sw = state.sweep;
+
+    text(insightScore, Math.round(h.score) + ' / 100');
+    text(insightStatus, h.status + (h.hasHistory ? '' : ' (structure only; no run history)') + ' - ' + h.note);
+    text(insightBestPool, sw.best.pool + ' runners');
+    text(insightBestWall, fmtMinutes(sw.best.wall) + ' wall, ' + fmtMinutes(sw.totalImprovement) + ' under ' + sw.baselinePool);
+    text(insightNoQueue, sw.noQueue ? sw.noQueue.pool + ' runners' : 'none up to ' + sw.rows[sw.rows.length - 1].pool);
+    text(insightImprovement, 'knee of the curve at ' + sw.knee.pool + ' runners');
+    text(insightSignature, '0x' + state.insights.signature.toString(16));
+
+    clear(healthComponentsBody);
+    h.components.forEach(function (c) {
+      healthComponentsBody.appendChild(tableRow([
+        { value: c.label },
+        { value: c.raw === null || c.raw === undefined ? 'no data' : c.raw, className: 'num' },
+        { value: c.weight.toFixed(2), className: 'num' },
+        { value: c.score === null || c.score === undefined ? 'excluded' : c.score.toFixed(1), className: 'num' }
+      ]));
+    });
+
+    clear(bottlenecksBody);
+    state.insights.bottlenecks.topUnits.forEach(function (u) {
+      bottlenecksBody.appendChild(tableRow([
+        { value: u.jobId },
+        { value: (u.label || '-') + (u.estimated ? ' (est)' : '') },
+        { value: fmtMinutes(u.duration), className: 'num' },
+        { value: fmtMinutes(u.queue), className: 'num' },
+        { value: fmtPct(u.wallShare), className: 'num' }
+      ]));
+    });
+
+    clear(poolSweepBody);
+    sw.rows.forEach(function (r) {
+      var tr = tableRow([
+        { value: r.pool + (r.pool === state.opts.pool ? ' (current)' : ''), className: 'num' },
+        { value: fmtMinutes(r.wall), className: 'num' },
+        { value: fmtMinutes(r.queuedMinutes), className: 'num' },
+        { value: r.queuedUnits, className: 'num' },
+        { value: r.marginalGain > 0 ? fmtMinutes(r.marginalGain) : '-', className: 'num' }
+      ]);
+      if (r.pool === state.opts.pool) tr.classList.add('is-current');
+      poolSweepBody.appendChild(tr);
+    });
+    text(poolSweepNote, 'Every row re-runs the same deterministic slot simulation the duration panel uses. ' +
+      (sw.noQueue ? 'The smallest pool with zero queued units is ' + sw.noQueue.pool + '.' : 'Every pool in range still queues units.') +
+      ' Marginal gain is wall clock recovered versus the previous row.');
+  }
+
+  function insightsPayload() {
+    return {
+      generator: 'pipelinepulse insights',
+      model: state.model ? state.model.name : null,
+      jobs: state.model ? state.model.order.length : 0,
+      opts: { pool: state.opts.pool, bootstrap: state.opts.bootstrap },
+      health: state.insights.health,
+      bottlenecks: state.insights.bottlenecks,
+      sweep: state.sweep,
+      signature: state.insights.signature
+    };
+  }
+
+  function downloadFile(name, mime, content) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    root.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
   function renderAll() {
     renderReadout();
     renderMap();
@@ -556,6 +684,7 @@
     renderCost();
     renderFailures();
     renderSavings();
+    renderInsights();
   }
 
   /* source handling */
@@ -608,7 +737,7 @@
 
   function init() {
     ['fixture-select', 'workflow-text', 'input-pool', 'input-runs-day', 'input-days-month',
-      'input-rate-linux', 'input-rate-windows', 'input-rate-macos'].forEach(function (id) {
+      'input-rate-linux', 'input-rate-windows', 'input-rate-macos', 'input-sweep-max'].forEach(function (id) {
       el[id] = byId(id);
     });
 
@@ -646,6 +775,17 @@
     statusText = byId('status-text');
     fixtureNote = byId('fixture-note');
     sectionNav = byId('section-nav');
+    insightScore = byId('insight-score');
+    insightStatus = byId('insight-status');
+    insightBestPool = byId('insight-best-pool');
+    insightBestWall = byId('insight-best-wall');
+    insightNoQueue = byId('insight-no-queue');
+    insightImprovement = byId('insight-improvement');
+    insightSignature = byId('insight-signature');
+    healthComponentsBody = byId('health-components-body');
+    bottlenecksBody = byId('bottlenecks-body');
+    poolSweepBody = byId('pool-sweep-body');
+    poolSweepNote = byId('pool-sweep-note');
 
     graph = PP.Graph.create(canvasEl, mapScrollEl);
     graph.onSelect(function (id) { selectJob(id); });
@@ -668,13 +808,35 @@
       }, 300);
     });
 
-    ['input-pool', 'input-runs-day', 'input-days-month', 'input-rate-linux', 'input-rate-windows', 'input-rate-macos'].forEach(function (id) {
+    ['input-pool', 'input-runs-day', 'input-days-month', 'input-rate-linux', 'input-rate-windows', 'input-rate-macos', 'input-sweep-max'].forEach(function (id) {
       el[id].addEventListener('input', function () {
         if (state.model) {
           compute();
           renderAll();
         }
       });
+    });
+
+    byId('btn-insights-export').addEventListener('click', function () {
+      if (!state.insights) return;
+      downloadFile('pipelinepulse-insights.json', 'application/json', PP.insightsJson(insightsPayload()));
+    });
+
+    byId('btn-insights-csv').addEventListener('click', function () {
+      if (!state.sweep) return;
+      var rows = state.sweep.rows.map(function (r) {
+        return [r.pool, r.wall, r.queuedMinutes, r.queuedUnits, r.marginalGain];
+      });
+      downloadFile('pipelinepulse-pool-sweep.csv', 'text/csv',
+        PP.tableToCsv(['pool', 'wall_minutes', 'queue_minutes', 'queued_units', 'marginal_gain_minutes'], rows));
+    });
+
+    byId('btn-insights-apply').addEventListener('click', function () {
+      if (!state.sweep) return;
+      var target = (state.sweep.noQueue || state.sweep.knee || state.sweep.best).pool;
+      el['input-pool'].value = String(target);
+      compute();
+      renderAll();
     });
 
     wireNav();
@@ -687,7 +849,9 @@
     failClustersBody, failClustersWrap, failClustersFoot, emptyFailures,
     flakyBlock, flakyList, expensiveBlock, expensiveList,
     savingsList, savingsEmpty, savingsTotalLine,
-    errorList, warningList, statusDot, statusText, fixtureNote, sectionNav;
+    errorList, warningList, statusDot, statusText, fixtureNote, sectionNav,
+    insightScore, insightStatus, insightBestPool, insightBestWall, insightNoQueue, insightImprovement, insightSignature,
+    healthComponentsBody, bottlenecksBody, poolSweepBody, poolSweepNote;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

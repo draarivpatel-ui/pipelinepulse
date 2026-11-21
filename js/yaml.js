@@ -42,6 +42,7 @@
     var inDouble = false;
     for (var i = 0; i < text.length; i++) {
       var ch = text[i];
+      if (inDouble && ch === '\\') { i++; continue; }
       if (ch === "'" && !inDouble) inSingle = !inSingle;
       else if (ch === '"' && !inSingle) inDouble = !inDouble;
       else if (ch === '#' && !inSingle && !inDouble) {
@@ -179,6 +180,7 @@
     }
     var rawLines = text.split(/\r\n?|\n/);
     var lines = [];
+    var docEnded = false;
     for (var i = 0; i < rawLines.length; i++) {
       var no = i + 1;
       var raw = rawLines[i];
@@ -190,7 +192,16 @@
       }
       var content = stripComment(afterIndent, no);
       if (content === '') continue;
-      if (content === '---' || content === '...') continue;
+      if (content === '---') {
+        // A document start marker is fine before any content; a second one
+        // would silently merge two documents into one mapping, so refuse.
+        if (lines.length > 0) throw new ParseError(no, 'multiple YAML documents are not supported; keep one document per file');
+        continue;
+      }
+      if (content === '...') { docEnded = true; continue; }
+      if (docEnded) {
+        throw new ParseError(no, 'content after the document end marker; multiple YAML documents are not supported');
+      }
       lines.push({ no: no, indent: indent, text: content });
     }
     if (lines.length === 0) {
@@ -218,8 +229,10 @@
   }
 
   function parseMapping(lines, pos, indent, depth) {
-    var map = {};
-    var seen = {};
+    // Null prototype maps: a "__proto__" key in the file must stay an ordinary
+    // own key instead of mutating (or reading through) the object prototype.
+    var map = Object.create(null);
+    var seen = Object.create(null);
     while (pos.i < lines.length) {
       var line = lines[pos.i];
       if (line.indent < indent) break;

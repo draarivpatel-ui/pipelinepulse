@@ -15,11 +15,20 @@
 
   var HEX_RE = /\b[0-9a-f]{7,40}\b/g;
   var NUM_RE = /\d+(?:\.\d+)?/g;
+  // Status-bearing numbers stay in the signature: an HTTP 404 and an HTTP 500
+  // are different failures. Durations, ports, ids and line numbers still fold.
+  var STATUS_NUM_RE = /\b(?:http|status|exit|code|error|errno|rc)(?:[ -]?(?:code|status))?[ :=]+(\d{2,5})\b/g;
 
   function normalizeSignature(message) {
     var s = String(message === null || message === undefined || message === '' ? 'unknown failure' : message).toLowerCase();
+    var kept = [];
+    s = s.replace(STATUS_NUM_RE, function (m) {
+      kept.push(m);
+      return String.fromCharCode(0xE000 + kept.length - 1);
+    });
     s = s.replace(HEX_RE, '#hash');
     s = s.replace(NUM_RE, '#');
+    s = s.replace(/[\uE000-\uF8FF]/g, function (ch) { return kept[ch.charCodeAt(0) - 0xE000]; });
     s = s.replace(/[\s]+/g, ' ').trim();
     s = s.replace(/[.,;:]+$/, '');
     if (s.length > 160) s = s.slice(0, 160);
@@ -46,10 +55,12 @@
         var recs = run.jobs[jobId];
         var failures = [];
         var successes = [];
+        var failPos = [];
+        var succPos = [];
         for (var a = 0; a < recs.length; a++) {
           var rec = recs[a];
-          if (rec.s === 'failure' || rec.s === 'cancelled') failures.push(rec);
-          else if (rec.s === 'success') successes.push(rec);
+          if (rec.s === 'failure' || rec.s === 'cancelled') { failures.push(rec); failPos.push(a); }
+          else if (rec.s === 'success') { successes.push(rec); succPos.push(a); }
         }
         for (var f = 0; f < failures.length; f++) {
           var rec2 = failures[f];
@@ -76,9 +87,13 @@
           var billable = root.PP.billableMinutes ? root.PP.billableMinutes(rec2.m) : Math.ceil(rec2.m);
           cl.minutes += billable;
           if (cl.runIds.indexOf(run.id) === -1) cl.runIds.push(run.id);
-          var recovered = successes.some(function (s) {
+          var recovered = successes.some(function (s, si) {
             var sameCombo = s.c === undefined ? combo === null : s.c === combo;
-            return (s.a || 1) > (rec2.a || 1) && sameCombo && s.s === 'success';
+            if (!sameCombo || s.s !== 'success') return false;
+            // Retry credit needs the success to be later in the attempt list
+            // (records without "a" still recover by document order) or to
+            // carry a strictly higher attempt number.
+            return succPos[si] > failPos[f] || (s.a || 1) > (rec2.a || 1);
           });
           if (recovered) cl.retriedPass++;
           else cl.hard++;
@@ -145,7 +160,9 @@
     return { jobs: list, totalMinutes: total };
   }
 
-  // Failure rate per job: share of runs where the job had at least one failure.
+  // Failure rate per job: share of runs where the job ended up red. A
+  // failure recovered by a passing retry in the same run is flaky, not a
+  // failed run.
   function jobFailureRates(history) {
     var out = {};
     var runs = history && history.runs ? history.runs : [];
@@ -157,12 +174,20 @@
         if (!out[jobId]) out[jobId] = { jobId: jobId, runs: 0, failedRuns: 0 };
         out[jobId].runs++;
         var recs = run.jobs[jobId];
+        var hard = false;
         for (var a = 0; a < recs.length; a++) {
-          if (recs[a].s === 'failure' || recs[a].s === 'cancelled') {
-            out[jobId].failedRuns++;
-            break;
+          var rec = recs[a];
+          if (rec.s !== 'failure' && rec.s !== 'cancelled') continue;
+          var combo = rec.c === undefined ? null : rec.c;
+          var recovered = false;
+          for (var b = a + 1; b < recs.length; b++) {
+            var s = recs[b];
+            var sameCombo = s.c === undefined ? combo === null : s.c === combo;
+            if (s.s === 'success' && sameCombo) { recovered = true; break; }
           }
+          if (!recovered) { hard = true; break; }
         }
+        if (hard) out[jobId].failedRuns++;
       }
     }
     Object.keys(out).forEach(function (k) {

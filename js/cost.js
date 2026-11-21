@@ -17,10 +17,37 @@
 
   function kindOf(runnerLabel) {
     var label = String(runnerLabel || 'ubuntu-latest').toLowerCase();
+    // Label is classified by prefix so "notwindows" or "my-windows-farm"
+    // cannot bill as hosted windows, while "windows-latest" still matches.
+    if (label === 'self-hosted' || label.indexOf('self-hosted') === 0) return 'self-hosted';
+    if (label === 'windows' || label.indexOf('windows-') === 0) return 'windows';
+    if (label === 'macos' || label.indexOf('macos-') === 0) return 'macos';
     if (label.indexOf('self-hosted') !== -1) return 'self-hosted';
-    if (label.indexOf('windows') === 0 || label.indexOf('windows') !== -1) return 'windows';
-    if (label.indexOf('macos') === 0 || label.indexOf('macos') !== -1) return 'macos';
     return 'linux';
+  }
+
+  // The whole runs-on label set decides billing, not just the first entry:
+  // [self-hosted, linux] and [linux, self-hosted] describe the same runner.
+  function rateForRunsOn(runsOn, rates) {
+    var labels = Array.isArray(runsOn) ? runsOn : [runsOn];
+    var best = null;
+    for (var i = 0; i < labels.length; i++) {
+      var kind = kindOf(labels[i]);
+      if (kind === 'self-hosted') return rates['self-hosted']; // any self-hosted label wins: the job is free
+      if (best === null || rates[kind] > rates[best]) best = kind;
+    }
+    return rates[best || 'linux'];
+  }
+
+  function kindForRunsOn(runsOn) {
+    var labels = Array.isArray(runsOn) ? runsOn : [runsOn];
+    var best = null;
+    for (var i = 0; i < labels.length; i++) {
+      var kind = kindOf(labels[i]);
+      if (kind === 'self-hosted') return 'self-hosted';
+      if (best === null) best = kind;
+    }
+    return best || 'linux';
   }
 
   // GitHub Actions hosted runners bill whole minutes per job, rounded up.
@@ -61,7 +88,7 @@
         // simulation bootstrap is scheduling granularity only, never billed
         var billP50 = billableMinutes(st.p50);
         var billP90 = billableMinutes(st.p90);
-        var rate = unitRate(unit, rates);
+        var rate = rateForRunsOn(job.runsOn, rates);
         var cost = billP50 * rate;
         var costP90 = billP90 * rate;
         unitsOut.push({
@@ -69,7 +96,7 @@
           comboIndex: unit.comboIndex,
           label: unit.label,
           runner: unit.runner,
-          kind: kindOf(unit.runner),
+          kind: kindForRunsOn(job.runsOn),
           p50: st.p50,
           p90: st.p90,
           billable: billP50,
@@ -153,10 +180,12 @@
     };
   }
 
-  var api = { DEFAULT_RATES: DEFAULT_RATES, kindOf: kindOf, billableMinutes: billableMinutes, unitRate: unitRate, runCost: runCost, monthly: monthly, cacheStats: cacheStats };
+  var api = { DEFAULT_RATES: DEFAULT_RATES, kindOf: kindOf, rateForRunsOn: rateForRunsOn, kindForRunsOn: kindForRunsOn, billableMinutes: billableMinutes, unitRate: unitRate, runCost: runCost, monthly: monthly, cacheStats: cacheStats };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.PP.DEFAULT_RATES = DEFAULT_RATES;
   root.PP.kindOf = kindOf;
+  root.PP.rateForRunsOn = rateForRunsOn;
+  root.PP.kindForRunsOn = kindForRunsOn;
   root.PP.billableMinutes = billableMinutes;
   root.PP.unitRate = unitRate;
   root.PP.runCost = runCost;

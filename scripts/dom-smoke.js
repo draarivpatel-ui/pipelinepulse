@@ -257,6 +257,7 @@ require('../js/duration.js');
 require('../js/cost.js');
 require('../js/failures.js');
 require('../js/savings.js');
+require('../js/insights.js');
 require('../js/fixtures.js');
 require('../js/graph.js');
 new Function('document', appSource + '\n//# sourceURL=pipelinepulse.app.js')(documentStub);

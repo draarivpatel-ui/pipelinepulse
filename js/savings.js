@@ -17,6 +17,7 @@
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
       .replace(/\*\*/g, '\u0000')
       .replace(/\*/g, '[^/]*')
+      .replace(/\?/g, '[^/]')
       .replace(/\u0000/g, '.*');
     return new RegExp('^' + escaped + '$');
   }
@@ -259,6 +260,7 @@
       var st = unitStats.jobs[id];
       if (!st || st.n < 4) return;
       var cap = Math.ceil(st.p50 * 1.6);
+      if (job.timeoutMinutes !== null && job.timeoutMinutes <= cap) return; // already capped at or below the proposal
       var netSum = 0;
       var events = 0;
       for (var r = 0; r < runs.length; r++) {
@@ -269,7 +271,11 @@
           var rec = recs[a];
           if (rec.m <= cap) continue;
           events++;
-          var retried = recs.some(function (s) { return (s.a || 1) > (rec.a || 1) && s.s === 'success'; });
+          var retried = recs.some(function (s) {
+            var sameCombo = s.c === undefined ? rec.c === undefined : s.c === rec.c;
+            if (!sameCombo || s.s !== 'success') return false;
+            return recs.indexOf(s) > a || (s.a || 1) > (rec.a || 1);
+          });
           var net = retried ? rec.m - cap - st.p50 : rec.m - cap;
           if (net > 0) netSum += net;
         }

@@ -74,6 +74,17 @@
       var PAD_X = 20;
       var PAD_TOP = 36;
       var PAD_BOTTOM = 16;
+      // Browsers blank canvases wider than ~16k pixels. Deep wave chains
+      // would run past that, so very wide graphs compress their columns
+      // into the limit instead of disappearing.
+      var MAX_CANVAS_W = 16000;
+      var rawW = PAD_X * 2 + model.waves.length * NODE_W + Math.max(0, model.waves.length - 1) * COL_GAP;
+      if (rawW > MAX_CANVAS_W) {
+        var shrink = MAX_CANVAS_W / rawW;
+        NODE_W = Math.max(28, Math.floor(NODE_W * shrink));
+        COL_GAP = Math.max(4, Math.floor(COL_GAP * shrink));
+        PAD_X = Math.max(4, Math.floor(PAD_X * shrink));
+      }
       var cols = [];
       var maxRows = 1;
       for (var w = 0; w < model.waves.length; w++) {
@@ -117,8 +128,11 @@
       if (!layout) return;
       var dpr = 1;
       if (typeof devicePixelRatio === 'number') dpr = Math.max(1, Math.min(2.5, devicePixelRatio));
-      canvas.width = Math.round(layout.width * dpr);
-      canvas.height = Math.round(layout.height * dpr);
+      // Backing store must stay under the browser canvas ceiling on both axes.
+      var maxBacking = 16200;
+      dpr = Math.min(dpr, maxBacking / Math.max(1, layout.width), maxBacking / Math.max(1, layout.height));
+      canvas.width = Math.max(1, Math.round(layout.width * dpr));
+      canvas.height = Math.max(1, Math.round(layout.height * dpr));
       canvas.style.width = layout.width + 'px';
       canvas.style.height = layout.height + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

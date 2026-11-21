@@ -143,29 +143,57 @@
    * the earliest free slot of a pool with opts.pool slots (default 20). Each
    * unit carries opts.bootstrap minutes of checkout and runner setup.
    */
+  // A pool larger than this is a paste error, not a plan: the sweep already
+  // caps at 64 and anything higher only burns memory in the slot lists.
+  var MAX_POOL_SLOTS = 512;
+
+  // Earliest time >= ready where [t, t+dur) fits between busy intervals.
+  // A slot keeps every reserved interval so later work can backfill the gap
+  // a long unit left before its dependency released it.
+  function earliestStart(intervals, ready, dur) {
+    var t = ready;
+    var moved = true;
+    var guard = intervals.length + 2;
+    while (moved && guard-- > 0) {
+      moved = false;
+      for (var i = 0; i < intervals.length; i++) {
+        var iv = intervals[i];
+        if (t < iv.finish && t + dur > iv.start) { t = iv.finish; moved = true; }
+      }
+    }
+    return t;
+  }
+
   function simulate(model, unitStats, opts) {
     opts = opts || {};
-    var pool = Math.max(1, Math.floor(opts.pool || 20));
+    var pool = Math.min(MAX_POOL_SLOTS, Math.max(1, Math.floor(opts.pool || 20)));
     var bootstrap = typeof opts.bootstrap === 'number' ? opts.bootstrap : 0.5;
 
     var waves = [];
-    var jobResults = {};
+    var jobResults = Object.create(null);
     var unitResults = [];
-    var slotFree = [];
-    for (var s = 0; s < pool; s++) slotFree.push(0);
+    var slots = [];
+    for (var s = 0; s < pool; s++) slots.push([]);
 
     var maxWaveDemand = 0;
 
     for (var w = 0; w < model.waves.length; w++) {
       var waveJobs = model.waves[w];
-      var ready = 0;
+      // A job can start as soon as its own needs finish; it does not wait for
+      // the slowest sibling in its wave, the way GitHub Actions schedules.
+      var jobReady = {};
+      var waveReady = Infinity;
       for (var j = 0; j < waveJobs.length; j++) {
         var job = model.jobs[waveJobs[j]];
+        var rj = 0;
         for (var n = 0; n < job.needs.length; n++) {
           var dep = jobResults[job.needs[n]];
-          if (dep && dep.finish > ready) ready = dep.finish;
+          if (dep && dep.finish > rj) rj = dep.finish;
         }
+        jobReady[waveJobs[j]] = rj;
+        if (rj < waveReady) waveReady = rj;
       }
+      if (waveReady === Infinity) waveReady = 0;
 
       var unitsInWave = [];
       for (var j2 = 0; j2 < waveJobs.length; j2++) {
@@ -192,14 +220,19 @@
 
       for (var u2 = 0; u2 < unitsInWave.length; u2++) {
         var item = unitsInWave[u2];
+        var unitReady = jobReady[item.unit.jobId];
+        // Pick the slot where this unit can start earliest, counting idle
+        // gaps between reservations, not just each slot's latest finish.
         var slot = 0;
-        for (var f = 1; f < slotFree.length; f++) {
-          if (slotFree[f] < slotFree[slot]) slot = f;
+        var start = Infinity;
+        for (var f = 0; f < slots.length; f++) {
+          var t = earliestStart(slots[f], unitReady, item.duration);
+          if (t < start) { start = t; slot = f; }
         }
-        var start = Math.max(ready, slotFree[slot]);
-        var queue = start - ready;
+        var queue = start - unitReady;
         var finish = start + item.duration;
-        slotFree[slot] = finish;
+        slots[slot].push({ start: start, finish: finish });
+        slots[slot].sort(function (a, b) { return a.start - b.start; });
         item.start = start;
         item.queue = queue;
         item.finish = finish;
@@ -212,7 +245,7 @@
           p50: item.p50,
           bootstrap: bootstrap,
           duration: item.duration,
-          ready: ready,
+          ready: unitReady,
           start: start,
           queue: queue,
           finish: finish,
@@ -226,7 +259,7 @@
         var mine = [];
         for (var u3 = 0; u3 < unitResults.length; u3++) {
           var rr = unitResults[u3];
-          if (rr.jobId === jid2 && rr.ready === ready) mine.push(rr);
+          if (rr.jobId === jid2 && rr.ready === jobReady[jid2]) mine.push(rr);
         }
         var startMin = Infinity;
         var finishMax = 0;
@@ -236,21 +269,23 @@
           if (mine[m].finish > finishMax) finishMax = mine[m].finish;
           if (mine[m].queue > queueMax) queueMax = mine[m].queue;
         }
-        jobResults[jid2] = {
-          jobId: jid2,
-          ready: ready,
-          start: startMin,
-          finish: finishMax,
-          queue: queueMax,
-          wall: finishMax - ready,
-          units: mine
-        };
+        jobResults[jid2] = mine.length === 0
+          ? { jobId: jid2, ready: jobReady[jid2], start: null, finish: jobReady[jid2], queue: 0, wall: 0, units: [] }
+          : {
+            jobId: jid2,
+            ready: jobReady[jid2],
+            start: startMin,
+            finish: finishMax,
+            queue: queueMax,
+            wall: finishMax - jobReady[jid2],
+            units: mine
+          };
       }
 
       waves.push({
         index: w,
         jobs: waveJobs.slice(),
-        ready: ready,
+        ready: waveReady,
         demand: unitsInWave.length,
         finish: (function () {
           var fin = 0;
@@ -334,7 +369,7 @@
 
   // Wall clock share per job for the duration table.
   function jobShare(simulation, jobId) {
-    if (!simulation.wall) return 0;
+    if (!simulation.wall || !simulation.jobs[jobId]) return 0;
     return simulation.jobs[jobId].wall / simulation.wall;
   }
 
