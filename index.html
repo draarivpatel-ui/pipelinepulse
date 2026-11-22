@@ -7,7 +7,7 @@
   <meta name="description" content="Paste a GitHub Actions style workflow and PipelinePulse maps the job graph, computes the critical path and queue time, prices runner minutes, clusters failure signatures, and ranks quantified savings. Static, offline, zero dependencies.">
   <meta name="author" content="Aariv Patel">
   <meta name="theme-color" content="#0d1013">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
   <meta property="og:title" content="PipelinePulse, CI pipeline health and cost studio">
   <meta property="og:description" content="Paste a GitHub Actions style workflow and PipelinePulse maps the job graph, computes the critical path and queue time, prices runner minutes, clusters failure signatures, and ranks quantified savings. Static, offline, zero dependencies.">
   <meta property="og:type" content="website">
@@ -36,6 +36,7 @@
     <a href="#cost">Cost model</a>
     <a href="#failures">Failure patterns</a>
     <a href="#savings">Savings bench</a>
+    <a href="#optimizer">Optimizer</a>
     <a href="#insights">Health &amp; what-if</a>
   </nav>
 
@@ -264,6 +265,59 @@
         <p class="bench-total" id="savings-total"></p>
       </section>
 
+      <section class="panel panel-optimizer" id="optimizer" aria-labelledby="optimizer-title">
+        <div class="panel-head">
+          <h2 id="optimizer-title">Optimizer bench</h2>
+          <p class="panel-note">baseline versus five deterministic presets on one seeded Monte Carlo</p>
+        </div>
+        <p class="panel-lede">Six configurations run on the same DAG: the pipeline as written, then five optimization presets. Each row reports the critical-path wall clock at the median, the p95 wall under flaky retries from a seeded Monte Carlo, expected billable minutes and cost, the bottleneck stage, and the wall minutes saved per dollar of runner spend.</p>
+        <div class="table-scroll" tabindex="0">
+          <table>
+            <caption class="visually-hidden">Optimizer preset comparison with critical path, p95 flaky wall, billable minutes, cost, bottleneck and savings</caption>
+            <thead>
+              <tr>
+                <th scope="col">Preset</th>
+                <th scope="col" class="num">Critical path</th>
+                <th scope="col" class="num">p95 flaky wall</th>
+                <th scope="col" class="num">Billable</th>
+                <th scope="col" class="num">Cost per run</th>
+                <th scope="col">Bottleneck</th>
+                <th scope="col" class="num">Min saved</th>
+                <th scope="col" class="num">Min per $1</th>
+              </tr>
+            </thead>
+            <tbody id="opt-body"></tbody>
+          </table>
+        </div>
+        <p class="table-foot" id="opt-foot"></p>
+
+        <h3 class="subhead">Signed telemetry and optimization brief</h3>
+        <p class="panel-lede">Exports carry a SHA-256 digest of the canonical payload computed in this page. Paste any signed JSON export into the verifier below to replay the signature and prove nothing was edited after signing.</p>
+        <div class="controls">
+          <button id="btn-opt-json" class="btn" type="button">Export signed JSON</button>
+          <button id="btn-opt-csv" class="btn" type="button">Export CSV</button>
+          <button id="btn-opt-md" class="btn" type="button">Export Markdown brief</button>
+          <button id="btn-copy-link" class="btn" type="button">Copy scenario link</button>
+        </div>
+        <p class="table-foot" id="export-status" role="status"></p>
+
+        <h3 class="subhead">Replay and tamper check</h3>
+        <label class="field" for="verify-input">Paste a signed JSON export</label>
+        <textarea id="verify-input" class="verify-input" spellcheck="false" aria-describedby="verify-result"></textarea>
+        <div class="controls">
+          <button id="btn-verify" class="btn" type="button">Verify signature</button>
+        </div>
+        <p class="verify-result" id="verify-result" role="status"></p>
+
+        <h3 class="subhead">In-page self-tests</h3>
+        <p class="panel-lede">A battery of proofs runs live in the page: FIPS 180-4 SHA-256 vectors, DAG topological sort and cycle detection, the critical-path bound invariant, preset non-worsening, CSV injection safety, tamper detection, scenario bookmarking and the seeded Monte Carlo.</p>
+        <div class="controls">
+          <button id="btn-selftest" class="btn" type="button">Run self-tests</button>
+        </div>
+        <ul class="selftest-list" id="selftest-list"></ul>
+        <p class="table-foot" id="selftest-summary"></p>
+      </section>
+
       <section class="panel panel-insights" id="insights" aria-labelledby="insights-title">
         <div class="panel-head">
           <h2 id="insights-title">Health &amp; what-if</h2>
@@ -357,6 +411,9 @@
   <script defer src="js/failures.js"></script>
   <script defer src="js/savings.js"></script>
   <script defer src="js/insights.js"></script>
+  <script defer src="js/dag.js"></script>
+  <script defer src="js/optimizer.js"></script>
+  <script defer src="js/telemetry.js"></script>
   <script defer src="js/fixtures.js"></script>
   <script defer src="js/graph.js"></script>
   <script defer src="js/app.js"></script>

@@ -41,6 +41,7 @@
     opts: { pool: 20, bootstrap: 0.5, runsPerDay: 24, daysPerMonth: 30 },
     insights: null,
     sweep: null,
+    optimizer: null,
     selected: null
   };
 
@@ -149,6 +150,15 @@
     state.sweep = PPd.poolSweep({
       pools: sweepPoolSizes(),
       simulate: function (n) { return PPd.simulate(state.model, state.stats, { pool: n, bootstrap: state.opts.bootstrap }); }
+    });
+    state.optimizer = PPd.Optimizer.evaluate({
+      model: state.model,
+      unitStats: state.stats,
+      history: state.history || { runs: [] },
+      cache: state.cache,
+      watchPatterns: state.watchPatterns,
+      rates: state.rates,
+      bootstrap: state.opts.bootstrap
     });
   }
 
@@ -601,6 +611,152 @@
     }
   }
 
+  function fmtMinPerDollar(x) {
+    if (x === null || x === undefined) return 'unbounded';
+    return (Math.round(x * 100) / 100) + ' min/$1';
+  }
+
+  function renderOptimizer() {
+    if (!state.optimizer) return;
+    clear(optBody);
+    state.optimizer.rows.forEach(function (row) {
+      var nameCell = document.createElement('span');
+      nameCell.appendChild(document.createTextNode(row.name));
+      if (row.id === state.optimizer.recommended) {
+        var tag = document.createElement('span');
+        tag.className = 'estimate-chip';
+        text(tag, 'recommended');
+        nameCell.appendChild(document.createTextNode(' '));
+        nameCell.appendChild(tag);
+      }
+      var tr = tableRow([
+        { html: nameCell },
+        { value: fmtMinutes(row.wallP50), className: 'num' },
+        { value: fmtMinutes(row.wallP95), className: 'num' },
+        { value: Math.round(row.billableMinutes * 10) / 10 + ' min', className: 'num' },
+        { value: fmtMoney(row.costPerRun), className: 'num' },
+        { value: row.bottleneck && row.bottleneck.id ? row.bottleneck.id + ' (' + fmtPct(row.bottleneck.share) + ')' : 'none' },
+        { value: row.id === 'baseline' ? 'baseline' : fmtMinutes(row.minutesSaved), className: 'num' },
+        { value: row.id === 'baseline' ? '-' : fmtMinPerDollar(row.minutesPerDollar), className: 'num' }
+      ]);
+      if (row.id === state.optimizer.recommended) tr.classList.add('is-recommended');
+      if (row.id === 'baseline') tr.classList.add('is-current');
+      optBody.appendChild(tr);
+    });
+    text(optFoot,
+      'All rows come from the same seeded Monte Carlo: ' + state.optimizer.trials + ' trials at seed 0x' +
+      state.optimizer.seed.toString(16) + ', one draw per unit per trial, so this table reproduces exactly. ' +
+      'The p95 flaky wall adds a retry to each unit at its measured flake rate; fail-fast retries overlap their ' +
+      'siblings and unfinished siblings stop billing at first failure. Path-filter skips save billed minutes but ' +
+      'are never credited with wall-clock gains, and sharding is only adopted on units where it does not slow down.');
+  }
+
+  function telemetryReport() {
+    var fixture = PP.FIXTURES[state.fixtureIndex];
+    return PP.buildTelemetryReport({
+      fixtureId: fixture && el['workflow-text'].value === fixture.yaml ? fixture.id : 'custom paste',
+      model: state.model,
+      opts: state.opts,
+      rates: state.rates,
+      simulation: state.sim,
+      critical: state.critical,
+      cost: state.cost,
+      cache: state.cache,
+      clusters: state.clusters,
+      health: state.insights ? state.insights.health : null,
+      optimizer: state.optimizer
+    });
+  }
+
+  function setExportStatus(msg) {
+    text(exportStatus, msg);
+  }
+
+  function copyScenarioLink() {
+    var scenario = {
+      fixture: state.fixtureIndex,
+      pool: state.opts.pool,
+      runsPerDay: state.opts.runsPerDay,
+      daysPerMonth: state.opts.daysPerMonth,
+      rates: { linux: state.rates.linux, windows: state.rates.windows, macos: state.rates.macos }
+    };
+    var encoded = PP.encodeScenario(scenario);
+    if (!encoded || typeof location === 'undefined') {
+      setExportStatus('could not encode the scenario');
+      return;
+    }
+    location.hash = 'ci=' + encoded;
+    var done = function (ok) {
+      setExportStatus(ok ? 'scenario link copied to the clipboard and the address bar' :
+        'address bar updated to #' + 'ci=' + encoded.slice(0, 18) + '... (clipboard unavailable)');
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(location.href).then(function () { done(true); }, function () { done(false); });
+    } else {
+      done(false);
+    }
+  }
+
+  function verifyExport() {
+    var raw = verifyInputEl.value.trim();
+    verifyResult.classList.remove('is-ok', 'is-bad');
+    if (raw === '') {
+      text(verifyResult, 'paste a signed JSON export first');
+      return;
+    }
+    var parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      verifyResult.classList.add('is-bad');
+      text(verifyResult, 'not valid JSON: ' + e.message);
+      return;
+    }
+    var verdict = PP.verifySignedObject(parsed);
+    verifyResult.classList.add(verdict.ok ? 'is-ok' : 'is-bad');
+    if (verdict.ok) {
+      text(verifyResult, 'signature verified: sha256 ' + verdict.actual.slice(0, 16) + '... matches the payload exactly');
+    } else if (verdict.expected) {
+      text(verifyResult, verdict.reason + ' (claimed ' + verdict.expected.slice(0, 12) +
+        '..., recomputed ' + (verdict.actual || '').slice(0, 12) + '...)');
+    } else {
+      text(verifyResult, verdict.reason);
+    }
+  }
+
+  function runSelfTestPanel() {
+    var out = PP.runSelfTests();
+    clear(selftestList);
+    out.results.forEach(function (r) {
+      var li = document.createElement('li');
+      var dot = document.createElement('span');
+      dot.className = 'selftest-dot' + (r.ok ? '' : ' is-fail');
+      dot.setAttribute('aria-hidden', 'true');
+      li.appendChild(dot);
+      var label = document.createElement('span');
+      text(label, r.name + (r.ok ? '' : ' - ' + (r.detail || 'failed')));
+      li.appendChild(label);
+      selftestList.appendChild(li);
+    });
+    text(selftestSummary, out.passed + ' of ' + out.results.length + ' self-tests passed' +
+      (out.ok ? '.' : ' - failures listed above.'));
+  }
+
+  function applyHashScenario() {
+    if (typeof location === 'undefined' || !location.hash) return 0;
+    var s = PP.decodeScenario(location.hash);
+    if (!s) return 0;
+    el['input-pool'].value = String(s.pool);
+    el['input-runs-day'].value = String(s.runsPerDay);
+    el['input-days-month'].value = String(s.daysPerMonth);
+    if (s.rates) {
+      el['input-rate-linux'].value = String(s.rates.linux);
+      el['input-rate-windows'].value = String(s.rates.windows);
+      el['input-rate-macos'].value = String(s.rates.macos);
+    }
+    return Math.min(PP.FIXTURES.length - 1, Math.max(0, s.fixture));
+  }
+
   function renderInsights() {
     if (!state.insights || !state.sweep) return;
     var h = state.insights.health;
@@ -684,6 +840,7 @@
     renderCost();
     renderFailures();
     renderSavings();
+    renderOptimizer();
     renderInsights();
   }
 
@@ -786,6 +943,13 @@
     bottlenecksBody = byId('bottlenecks-body');
     poolSweepBody = byId('pool-sweep-body');
     poolSweepNote = byId('pool-sweep-note');
+    optBody = byId('opt-body');
+    optFoot = byId('opt-foot');
+    exportStatus = byId('export-status');
+    verifyInputEl = byId('verify-input');
+    verifyResult = byId('verify-result');
+    selftestList = byId('selftest-list');
+    selftestSummary = byId('selftest-summary');
 
     graph = PP.Graph.create(canvasEl, mapScrollEl);
     graph.onSelect(function (id) { selectJob(id); });
@@ -839,8 +1003,33 @@
       renderAll();
     });
 
+    byId('btn-opt-json').addEventListener('click', function () {
+      if (!state.optimizer) return;
+      var signed = PP.signObject(telemetryReport());
+      downloadFile('pipelinepulse-telemetry-signed.json', 'application/json', PP.insightsJson(signed));
+      setExportStatus('signed JSON downloaded: sha256 ' + signed.sha256.slice(0, 16) + '...');
+    });
+
+    byId('btn-opt-csv').addEventListener('click', function () {
+      if (!state.optimizer) return;
+      downloadFile('pipelinepulse-optimizer.csv', 'text/csv', PP.telemetryCsv(telemetryReport()));
+      setExportStatus('optimizer CSV downloaded, formula safe cells');
+    });
+
+    byId('btn-opt-md').addEventListener('click', function () {
+      if (!state.optimizer) return;
+      downloadFile('pipelinepulse-brief.md', 'text/markdown', PP.telemetryMarkdown(telemetryReport()));
+      setExportStatus('markdown brief downloaded');
+    });
+
+    byId('btn-copy-link').addEventListener('click', copyScenarioLink);
+    byId('btn-verify').addEventListener('click', verifyExport);
+    byId('btn-selftest').addEventListener('click', runSelfTestPanel);
+
     wireNav();
-    loadFixture(0);
+    var startFixture = applyHashScenario();
+    el['fixture-select'].value = String(startFixture);
+    loadFixture(startFixture);
   }
 
   var canvasEl, mapScrollEl, jobListEl, jobDetailEl, durationBody, durationFoot,
@@ -851,7 +1040,8 @@
     savingsList, savingsEmpty, savingsTotalLine,
     errorList, warningList, statusDot, statusText, fixtureNote, sectionNav,
     insightScore, insightStatus, insightBestPool, insightBestWall, insightNoQueue, insightImprovement, insightSignature,
-    healthComponentsBody, bottlenecksBody, poolSweepBody, poolSweepNote;
+    healthComponentsBody, bottlenecksBody, poolSweepBody, poolSweepNote,
+    optBody, optFoot, exportStatus, verifyInputEl, verifyResult, selftestList, selftestSummary;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
