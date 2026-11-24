@@ -86,6 +86,19 @@ test('the matrix split proposal only claims wall savings on the critical path', 
   assert.equal(split2.minutesPerRun, 0, 'off the critical path the wall saving is honestly zero');
 });
 
+test('the matrix split reports its real monthly cost, not wall-clock minutes priced as dollars', () => {
+  const b = bench();
+  const split = b.suggestions.filter(function (s) { return s.id === 'split-build'; })[0];
+  const rpm = OPTS.runsPerDay * OPTS.daysPerMonth;
+  // Wall-clock savings are not billable minutes. The only money the split
+  // changes is the extra shard setup, so the monthly money figure is the
+  // per-run billable delta times the run cadence: a cost increase.
+  assert.ok(Math.abs(split.monthlyCost - split.costPerRun * rpm) < 1e-9,
+    'monthlyCost must equal costPerRun times runs per month');
+  assert.ok(split.monthlyCost < 0, 'splitting raises runner spend, never saves it');
+  assert.ok(split.monthlyMinutes > 0, 'the win is wall clock, reported as minutes');
+});
+
 test('the fail fast rule never fires on a matrix that already fails fast', () => {
   const b = bench();
   const ids = b.suggestions.map(function (s) { return s.id; });

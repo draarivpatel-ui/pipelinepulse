@@ -115,14 +115,18 @@
       var overheadMinutesPerRun = shardOverhead;
       var rate = blendedRate(opts.cost);
       var comboRate = opts.cost.units.filter(function (u) { return u.jobId === id; }).map(function (u) { return u.rate; })[0] || rate;
+      // Wall-clock minutes saved are not billable minutes, so the monthly
+      // money figure is the per-run billable delta scaled by the cadence:
+      // a cost increase, honestly negative.
+      var costPerRun = -overheadMinutesPerRun * comboRate;
       out.push({
         id: 'split-' + id,
         title: 'Split the slowest matrix combination of ' + id,
         kind: 'wall',
         minutesPerRun: wallSaved,
-        costPerRun: -overheadMinutesPerRun * comboRate,
+        costPerRun: costPerRun,
         monthlyMinutes: wallSaved * rpm,
-        monthlyCost: wallSaved * rpm * comboRate - overheadMinutesPerRun * rpm * comboRate,
+        monthlyCost: costPerRun * rpm,
         costNote: 'splitting adds about ' + Math.round(overheadMinutesPerRun * rpm) + ' billable minutes per month of extra shard overhead',
         detail: 'Combination "' + slowest.label + '" takes ' + Math.round(slowest.p50 * 10) / 10 + ' minutes at the median while the job median across combinations is ' + Math.round(median.p50 * 10) / 10 + ' minutes, a ' + Math.round(ratio * 100) / 100 + ' times spread. Sharding it in two should bring the combination to about ' + Math.round(newSlowest * 10) / 10 + ' minutes' + (onCritical ? ', and this job sits on the critical path.' : '. This job is off the critical path, so the wall clock barely moves; the win here is faster feedback for the combination itself.'),
         assumptions: [
@@ -237,7 +241,7 @@
         assumptions: [
           'Sibling combinations abandon the moment the first combination fails',
           'The failing combination still uses its retry attempts, so flaky recoveries survive',
-          'Billable minutes saved are priced at the run blended average rate'
+          'Billable minutes saved are priced at the job measured runner-minute rate'
         ]
       });
     });
