@@ -746,7 +746,9 @@ td code.sig {
   border: 1px solid var(--color-accent-dim);
   border-radius: var(--radius-1);
   padding: 1px var(--space-2);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .estimate-chip.is-plain {
@@ -960,7 +962,8 @@ td code.sig {
   gap: 1.25rem;
   align-items: start;
 }
-.insight-split .table-scroll { max-height: 20rem; overflow: auto; }
+.insight-split > div { min-width: 0; }
+.insight-split .table-scroll { max-height: 20rem; overflow: auto; max-width: 100%; }
 @media (max-width: 900px) {
   .insight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .insight-split { grid-template-columns: 1fr; }

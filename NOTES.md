@@ -26,14 +26,14 @@ Run with Node 18 or newer, no installs:
 node --test tests/
 ```
 
-Exact results on this machine (Node v26.8.1): **378 tests, 378 passing, 0 failing, 0 skipped, about one second total** (budget: under 30 seconds), across sixteen files:
+Exact results on this machine (Node v26.8.1): **379 tests, 379 passing, 0 failing, 0 skipped, about one second total** (budget: under 30 seconds), across sixteen files:
 
 - `tests/yaml.test.js`: 24 tests. Parser coverage: structures, scalar types, quoting and escapes, inline and block arrays, both sequence indent styles, mapping items in sequences, comments, document markers, and thirteen distinct error classes across eleven rejection tests, all with line numbers.
 - `tests/pipeline.test.js`: 19 tests. Model validation (unknown needs, cycles, self needs, missing runs-on or steps, matrix.include), matrix expansion, waves, quantiles, unit statistics from the fixture, the fallback estimator, the slot simulation (no queue at pool 20, queue at pool 1, monotonicity in pool size, determinism) and the critical path.
 - `tests/model-extra.test.js`: 25 tests. Deeper model and waves edge cases.
 - `tests/cost.test.js`: 9 tests. Runner kind mapping, whole minute rounding, per combination pricing, sum invariants, p90 bounds, rate edits flowing through, monthly projection, and cache accounting.
 - `tests/failures.test.js`: 12 tests. Signature normalization, clustering across combinations, retry recovery versus hard failures, flakiness bounds, expensive failing ranking, failure rates counting runs not attempts, cancelled attempts, and empty histories.
-- `tests/savings.test.js`: 9 tests. Glob matching, every rule firing on the fixture, estimate math checked against hand computed values, the critical path gating of the split rule, fail-fast gating, upper bound totals, and an empty history producing an empty bench.
+- `tests/savings.test.js`: 10 tests. Glob matching, every rule firing on the fixture, estimate math checked against hand computed values, the critical path gating of the split rule, fail-fast gating, upper bound totals, and an empty history producing an empty bench.
 - `tests/insights.test.js`: 27 tests. Health score, bottleneck detection, pool sweep and CSV helpers.
 - `tests/dag.test.js`: 38 tests. Generic DAG engine: validation errors, topological order and depths, two and three node cycles, disconnected components, waves, exact critical paths, and the bounds invariant on seeded generated DAGs.
 - `tests/optimizer.test.js`: 46 tests. mulberry32 determinism and spread, flake probability measurement, scenario building, every preset transform (shard adoption guard, cache floor, skip probabilities, fail-fast flags), the non-worsening invariant, honest cost tradeoffs, determinism across calls, bottleneck identification and minutes-per-dollar math.
@@ -65,7 +65,7 @@ All tests run offline in about a second and touch no network.
 - Failure analysis that clusters by normalized error signature across matrix combinations, separates flaky retry recoveries from hard failures, and ranks failing jobs by the billable minutes they burned.
 - A savings bench where every suggestion carries its number and its assumptions in the same view, including one rule that honestly reports a cost increase (matrix splitting trades a little runner spend for faster feedback).
 - A DAG-aware optimizer bench scoring five deterministic presets on one seeded Monte Carlo: critical-path wall, p95 flaky-retry wall, billable cost, bottleneck stage, and wall minutes saved per dollar of runner spend, beside a pure-JS SHA-256 signed telemetry export with in-page tamper replay and `#ci=` scenario bookmarking.
-- Zero dependencies, zero network, zero build step: one HTML file and plain script files, 378 passing tests in about a second, deployable by dropping the folder on GitHub Pages.
+- Zero dependencies, zero network, zero build step: one HTML file and plain script files, 379 passing tests in about a second, deployable by dropping the folder on GitHub Pages.
 
 ## Layout of this folder
 
@@ -89,7 +89,7 @@ js/app.js         DOM wiring, controls, rendering
 scripts/dom-smoke.js       stubbed DOM wiring smoke (25 checks)
 scripts/serve.mjs          ephemeral CSP-mirroring static server for audits
 scripts/browser-check.mjs  zero-dep CDP headless Chromium audit (33 checks)
-tests/            sixteen node:test files, 378 tests, 0 failures
+tests/            sixteen node:test files, 379 tests, 0 failures
 ```
 
 ## Refinement pass 2026-10-24
@@ -111,4 +111,4 @@ tests/            sixteen node:test files, 378 tests, 0 failures
 - Added. `js/optimizer.js`, the optimizer bench: baseline plus five presets evaluated on one seeded Monte Carlo (mulberry32 at seed 0xC0FFEE, 512 trials, one flake draw per unit). Rows report median and p95 flaky wall, expected billable minutes and cost, the dominating bottleneck stage, minutes saved and minutes saved per dollar. Sharding is adopted only where it does not slow a unit; path filters save billed minutes without claiming wall gains; fail-fast retries overlap siblings with cancel credit stated.
 - Added. `js/telemetry.js`, pure-JavaScript SHA-256 (verified against the FIPS 180-4 vectors and node:crypto in tests), canonical-JSON signing envelopes, a URL-safe base64 scenario codec behind `#ci=` bookmarking, formula-safe CSV and Markdown exports, in-page verify with claimed-versus-recomputed hash reporting, and a 16-check self-test battery.
 - Added. `scripts/serve.mjs` and `scripts/browser-check.mjs`: an ephemeral CSP-mirroring server plus a zero-dependency CDP audit that drives real headless Chromium at 1440x900 and 390x844 with real pointer events - 33 checks covering no console errors, no uncaught page errors, no external requests, no horizontal overflow, optimizer rows, signed exports, tamper replay, the self-test panel and hash restore. The original no-browser caveat is now superseded for the audited surface.
-- Tests: 191 before the pass (one failing CSP regression), 378 after, all passing. Smoke: 25 stub checks plus 33 real-browser checks.
+- Tests: 191 before the pass (one failing CSP regression), 379 after, all passing. Smoke: 25 stub checks plus 33 real-browser checks.
