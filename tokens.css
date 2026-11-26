@@ -19,6 +19,7 @@
   /* hairlines: line is decorative, line-strong carries component boundaries at 3:1 and up */
   --color-line: oklch(0.31 0.012 247);
   --color-line-strong: oklch(0.52 0.014 247);
+  --color-control-line: oklch(0.56 0.014 247);
 
   /* the single chromatic accent: signal green */
   --color-accent: oklch(0.8 0.19 152);
@@ -26,6 +27,9 @@
   --color-accent-soft: oklch(0.8 0.19 152 / 0.13);
   --color-accent-ink: oklch(0.16 0.03 152);
   --color-focus: var(--color-accent);
+  --color-print-paper: white;
+  --color-print-ink: black;
+  --color-print-line: dimgray;
 
   /* type: one monospace family on purpose, carrying code, data and measurement */
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;

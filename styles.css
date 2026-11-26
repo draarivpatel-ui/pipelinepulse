@@ -176,14 +176,20 @@ p {
   max-width: 1520px;
   margin: 0 auto;
   display: flex;
-  gap: var(--space-5);
-  overflow-x: auto;
+  flex-wrap: wrap;
+  row-gap: 0;
+  gap: 0 var(--space-5);
+  overflow-x: clip;
 }
 
 .section-nav a {
   color: var(--color-muted);
   text-decoration: none;
-  padding: var(--space-3) 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
   border-bottom: 2px solid transparent;
   white-space: nowrap;
   font-size: var(--text-s);
@@ -329,10 +335,10 @@ textarea {
   font-size: var(--text-s);
   color: var(--color-ink);
   background: var(--color-paper);
-  border: var(--rule-hairline);
+  border: 1px solid var(--color-control-line);
   border-radius: var(--radius-1);
   padding: var(--space-2) var(--space-3);
-  min-height: 32px;
+  min-height: 44px;
 }
 
 select {
@@ -478,11 +484,11 @@ textarea {
   font-size: var(--text-xs);
   color: var(--color-ink-soft);
   background: var(--color-surface);
-  border: var(--rule-hairline);
+  border: 1px solid var(--color-control-line);
   border-radius: var(--radius-1);
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .job-chip:hover {
@@ -977,11 +983,11 @@ td code.sig {
   font-size: var(--text-s);
   color: var(--color-ink-soft);
   background: var(--color-surface);
-  border: var(--rule-hairline);
+  border: 1px solid var(--color-control-line);
   border-radius: var(--radius-1);
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .btn:hover {
@@ -1049,4 +1055,143 @@ tr.is-recommended td:first-child {
 .selftest-dot.is-fail {
   background: transparent;
   border: 2px solid var(--color-line-strong);
+}
+
+/* print: the studio becomes a light, static report */
+
+@page {
+  margin: 14mm;
+}
+
+@media print {
+  html,
+  body {
+    background: var(--color-print-paper) !important;
+    color-scheme: light;
+    color: var(--color-print-ink);
+    overflow-x: visible;
+  }
+
+  body,
+  h1,
+  h2,
+  h3,
+  p,
+  li,
+  td,
+  th,
+  dt,
+  dd,
+  span,
+  strong,
+  code,
+  div {
+    color: var(--color-print-ink) !important;
+    text-shadow: none !important;
+  }
+
+  .skip-link,
+  .section-nav,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  .wordmark-cursor {
+    display: none !important;
+  }
+
+  .masthead,
+  .readout,
+  .workbench,
+  .footer {
+    max-width: none;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .masthead {
+    padding-top: 0;
+    padding-bottom: var(--space-4);
+    margin-bottom: var(--space-4);
+    border-bottom-color: var(--color-print-line);
+  }
+
+  .masthead-meta {
+    color: var(--color-print-ink);
+    text-align: left;
+    margin-left: 0;
+  }
+
+  .readout-grid,
+  .panel,
+  .job-detail,
+  .suggestion,
+  .stat-row,
+  .insight-cell,
+  .empty {
+    background: var(--color-print-paper) !important;
+    border-color: var(--color-print-line) !important;
+    box-shadow: none !important;
+  }
+
+  .readout-cell,
+  .job-detail,
+  .suggestion,
+  .stat-row,
+  .insight-cell,
+  .flaky-row,
+  .expensive-list li,
+  .selftest-list li {
+    break-inside: avoid;
+  }
+
+  .readout-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-color: var(--color-print-line);
+  }
+
+  .workbench {
+    display: block;
+  }
+
+  .panel {
+    margin-bottom: 8mm;
+    break-inside: auto;
+  }
+
+  .map-scroll,
+  .table-scroll,
+  .insight-split .table-scroll {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .map-canvas {
+    max-width: 100%;
+    height: auto;
+  }
+
+  table {
+    min-width: 0;
+    font-size: 8.5pt;
+  }
+
+  th,
+  td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .status-dot,
+  .critical-mark,
+  .selftest-dot,
+  .flaky-fill {
+    background: var(--color-print-ink) !important;
+  }
+
+  a {
+    color: var(--color-print-ink);
+    text-decoration: none;
+  }
 }
