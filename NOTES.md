@@ -23,7 +23,7 @@ With no run history (a pasted workflow), durations fall back to a stated per ste
 Run with Node 18 or newer, no installs:
 
 ```
-node --test tests/
+node --test
 ```
 
 Exact results on this machine (Node v26.8.1): **379 tests, 379 passing, 0 failing, 0 skipped, about one second total** (budget: under 30 seconds), across sixteen files:
