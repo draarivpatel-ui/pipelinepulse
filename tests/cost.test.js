@@ -94,3 +94,12 @@ test('cache accounting is empty for histories without cache records', () => {
   assert.equal(cache.events, 0);
   assert.equal(cache.hitRate, null);
 });
+
+test('multi-label runner kind agrees with the highest billed hosted kind', () => {
+  assert.equal(PP.kindForRunsOn(['linux', 'windows-latest']), 'windows');
+  assert.equal(PP.kindForRunsOn(['macos-latest', 'ubuntu-latest']), 'macos');
+  assert.equal(PP.kindForRunsOn(['ubuntu-latest', 'self-hosted']), 'self-hosted');
+  const custom = { linux: 0.02, windows: 0.01, macos: 0.08, 'self-hosted': 0 };
+  assert.equal(PP.kindForRunsOn(['linux', 'windows-latest'], custom), 'linux');
+  assert.equal(PP.rateForRunsOn(['linux', 'windows-latest'], custom), 0.02);
+});

@@ -28,26 +28,23 @@
 
   // The whole runs-on label set decides billing, not just the first entry:
   // [self-hosted, linux] and [linux, self-hosted] describe the same runner.
-  function rateForRunsOn(runsOn, rates) {
+  function billingKindForRunsOn(runsOn, rates) {
     var labels = Array.isArray(runsOn) ? runsOn : [runsOn];
     var best = null;
     for (var i = 0; i < labels.length; i++) {
       var kind = kindOf(labels[i]);
-      if (kind === 'self-hosted') return rates['self-hosted']; // any self-hosted label wins: the job is free
+      if (kind === 'self-hosted') return 'self-hosted'; // any self-hosted label wins: the job is free
       if (best === null || rates[kind] > rates[best]) best = kind;
     }
-    return rates[best || 'linux'];
+    return best || 'linux';
   }
 
-  function kindForRunsOn(runsOn) {
-    var labels = Array.isArray(runsOn) ? runsOn : [runsOn];
-    var best = null;
-    for (var i = 0; i < labels.length; i++) {
-      var kind = kindOf(labels[i]);
-      if (kind === 'self-hosted') return 'self-hosted';
-      if (best === null) best = kind;
-    }
-    return best || 'linux';
+  function rateForRunsOn(runsOn, rates) {
+    return rates[billingKindForRunsOn(runsOn, rates)];
+  }
+
+  function kindForRunsOn(runsOn, rates) {
+    return billingKindForRunsOn(runsOn, rates || DEFAULT_RATES);
   }
 
   // GitHub Actions hosted runners bill whole minutes per job, rounded up.
@@ -96,7 +93,7 @@
           comboIndex: unit.comboIndex,
           label: unit.label,
           runner: unit.runner,
-          kind: kindForRunsOn(job.runsOn),
+          kind: kindForRunsOn(job.runsOn, rates),
           p50: st.p50,
           p90: st.p90,
           billable: billP50,
