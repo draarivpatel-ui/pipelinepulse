@@ -120,6 +120,15 @@ test('strips full line and trailing comments outside quotes', () => {
   assert.equal(doc.quoted, 'keep # this');
 });
 
+test('hash characters inside plain scalars are not comments', () => {
+  const doc = parseOrThrow([
+    'run: npm run build#prod # trailing comment',
+    'labels: [alpha#one, beta#two]'
+  ].join('\n'));
+  assert.equal(doc.run, 'npm run build#prod');
+  assert.deepEqual(doc.labels, ['alpha#one', 'beta#two']);
+});
+
 test('accepts document markers and windows line endings', () => {
   const doc = parseYaml('---\r\nname: ok\r\njobs:\r\n');
   assert.equal(doc.name, 'ok');

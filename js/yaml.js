@@ -45,7 +45,7 @@
       if (inDouble && ch === '\\') { i++; continue; }
       if (ch === "'" && !inDouble) inSingle = !inSingle;
       else if (ch === '"' && !inSingle) inDouble = !inDouble;
-      else if (ch === '#' && !inSingle && !inDouble) {
+      else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(text[i - 1]))) {
         return text.slice(0, i).trim();
       }
     }

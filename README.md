@@ -39,7 +39,7 @@ node --test --test-concurrency=1
 
 `npm test` is also available and runs the same `tests/` suite.
 
-Measured in this workspace on 2026-11-27 with Node v26.8.1, the exact result is **382 tests, 382 passed, 0 failed, 0 skipped** across seventeen `node:test` files. Coverage includes the YAML parser, workflow validation, matrix expansion, topological waves, slot simulation, critical paths, cost rounding, cache accounting, failure clustering, savings rules, health scoring, the DAG engine, optimizer presets, SHA-256 known-answer vectors, canonical JSON, signed-export tamper detection, CSV and Markdown reports, scenario bookmarking, DOM wiring and regression contracts.
+Measured with Node v26.13.1, the exact result is **383 tests, 383 passed, 0 failed, 0 skipped** across seventeen `node:test` files. Coverage includes the YAML parser, workflow validation, matrix expansion, topological waves, slot simulation, critical paths, cost rounding, cache accounting, failure clustering, savings rules, health scoring, the DAG engine, optimizer presets, SHA-256 known-answer vectors, canonical JSON, signed-export tamper detection, CSV and Markdown reports, scenario bookmarking, DOM wiring and regression contracts.
 
 ## Architecture
 
