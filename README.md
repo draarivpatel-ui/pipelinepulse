@@ -2,6 +2,12 @@
 
 PipelinePulse is a static CI pipeline health and cost studio built by Aariv Patel. It runs entirely in the browser with vanilla HTML, CSS and JavaScript. There is no build step, no package dependency and no server-side component.
 
+**Live demo:** [https://aariv.xyz/pipelinepulse/](https://aariv.xyz/pipelinepulse/)
+
+**Video demo:** [Watch the local demo video](video/demo.mp4)
+
+**AI assistance disclosure:** AI coding assistance was used during project refinement and documentation, including preparation of submission copy. The maintainer reviewed, edited and tested the final work.
+
 The studio can load either of two synthetic fixture workflows or a pasted GitHub Actions style workflow. It then maps the job graph, computes duration and queue behavior, prices runner usage, clusters failure patterns, compares optimization presets and exports a tamper-evident telemetry brief.
 
 ## What it does
