@@ -12,6 +12,8 @@ CI pipelines quietly convert waiting time into cost. The critical path, queue pr
 
 PipelinePulse is a static browser studio for CI pipeline health and cost analysis. It loads two clearly labeled synthetic workflows or a pasted GitHub Actions style workflow, maps the dependency graph, computes critical-path and queue behavior, prices runner usage, clusters failure signatures, and ranks possible savings.
 
+The one-click **Run 30s Judge Demo** button now opens the bottlenecked service CI fixture at a constrained runner baseline, selects the critical-path endpoint, marks the flakiest job, shades the recommended exact runner-pool sweep row, and returns a live wall-clock time-saved verdict without leaving the first screen.
+
 The optimizer bench compares deterministic presets with a seeded Monte Carlo model and reports wall time, flaky-retry tail behavior, billable minutes, cost per run, bottlenecks, and minutes saved per dollar. Exports include a formula-safe CSV, a Markdown brief, and a signed JSON telemetry envelope with an in-page tamper replay verifier. A `#ci=` bookmark link preserves the current scenario.
 
 ## How we built it

@@ -42,7 +42,9 @@
     insights: null,
     sweep: null,
     optimizer: null,
-    selected: null
+    selected: null,
+    judgeFlaky: null,
+    judgePool: null
   };
 
   var graph = null;
@@ -265,6 +267,7 @@
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'job-chip';
+      if (state.judgeFlaky === id) btn.classList.add('is-judge-flaky');
       btn.setAttribute('aria-pressed', state.selected === id ? 'true' : 'false');
       var st = state.stats.jobs[id];
       text(btn, id + ' ' + fmtMinutes(st.p50));
@@ -801,6 +804,7 @@
         { value: r.marginalGain > 0 ? fmtMinutes(r.marginalGain) : '-', className: 'num' }
       ]);
       if (r.pool === state.opts.pool) tr.classList.add('is-current');
+      if (r.pool === state.judgePool) tr.classList.add('is-judge-pool');
       poolSweepBody.appendChild(tr);
     });
     text(poolSweepNote, 'Every row re-runs the same deterministic slot simulation the duration panel uses. ' +
@@ -833,6 +837,87 @@
     root.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  function setJudgeStatus(message, kind) {
+    var node = byId('judge-demo-status');
+    node.classList.remove('is-ok');
+    node.classList.remove('is-error');
+    if (kind) node.classList.add(kind === 'ok' ? 'is-ok' : 'is-error');
+    text(node, message);
+  }
+
+  function judgeFlakyLeader() {
+    var ids = Object.keys(state.flaky || {});
+    if (!ids.length) return null;
+    ids.sort(function (a, b) {
+      var left = state.flaky[a];
+      var right = state.flaky[b];
+      if (right.score !== left.score) return right.score - left.score;
+      if (right.retriedPass !== left.retriedPass) return right.retriedPass - left.retriedPass;
+      return right.count - left.count;
+    });
+    return state.flaky[ids[0]];
+  }
+
+  function runJudgeDemo() {
+    var button = byId('judge-demo-run');
+    button.disabled = true;
+    try {
+      setJudgeStatus('Running the real fixture, graph, failure clustering and pool sweep...', '');
+      state.judgeFlaky = null;
+      state.judgePool = null;
+      el['fixture-select'].value = '0';
+      el['input-pool'].value = '4';
+      loadFixture(0);
+      if (!state.model || !state.critical || !state.sweep) throw new Error('the demo fixture did not compute');
+
+      var flaky = judgeFlakyLeader();
+      var chosen = state.sweep.noQueue || state.sweep.knee || state.sweep.best;
+      if (!chosen) throw new Error('the runner pool sweep did not produce a recommendation');
+      var chosenRow = null;
+      for (var i = 0; i < state.sweep.rows.length; i++) {
+        if (state.sweep.rows[i].pool === chosen.pool) chosenRow = state.sweep.rows[i];
+      }
+      var wallAtChoice = chosenRow ? chosenRow.wall : chosen.wall;
+      var queueAtChoice = chosenRow ? chosenRow.queuedMinutes : 0;
+      var currentWall = state.sim.wall;
+      var saved = Math.max(0, currentWall - wallAtChoice);
+      state.judgeFlaky = flaky ? flaky.jobId : null;
+      state.judgePool = chosen.pool;
+
+      renderMap();
+      renderInsights();
+      var endpoint = state.critical.path[state.critical.path.length - 1];
+      if (endpoint && state.selected !== endpoint) selectJob(endpoint);
+
+      text(byId('judge-critical'), state.critical.path.join(' > ') + ' at ' + fmtMinutes(state.critical.minutes) + '; the endpoint is selected and the path stays green in the map.');
+      text(byId('judge-flaky'), flaky
+        ? flaky.jobId + ': ' + fmtPct(flaky.score, 0) + ' flaky across ' + flaky.count + ' clustered failures; its job chip carries the green underline.'
+        : 'No retry-recovered flaky job appears in this fixture history.');
+      var reason = state.sweep.noQueue && state.sweep.noQueue.pool === chosen.pool
+        ? 'first zero-queue pool'
+        : (state.sweep.knee && state.sweep.knee.pool === chosen.pool ? 'knee of the exact sweep' : 'fastest pool in the sweep');
+      text(byId('judge-pool'), chosen.pool + ' runners, ' + reason + ': ' + fmtMinutes(wallAtChoice) + ' wall with ' + fmtMinutes(queueAtChoice) + ' queue; the row is shaded in Health and what-if.');
+      var monthlySaved = saved * state.opts.runsPerDay * state.opts.daysPerMonth;
+      var verdict;
+      if (saved > 0.05) {
+        verdict = 'Live verdict: moving from ' + state.opts.pool + ' to ' + chosen.pool + ' runners saves ' + fmtMinutes(saved) + ' of wall clock per run, about ' + Math.round(monthlySaved) + ' wall-clock minutes per month at the current cadence.';
+      } else if (chosen.pool === state.opts.pool) {
+        verdict = 'Live verdict: the current ' + state.opts.pool + '-runner pool is already the recommended point; the exact sweep finds no extra wall-clock saving.';
+      } else {
+        verdict = 'Live verdict: the exact sweep finds no wall-clock saving from changing pools, so the critical path rather than queue capacity is the bottleneck.';
+      }
+      text(byId('judge-verdict'), verdict);
+      byId('judge-demo-card').hidden = false;
+      setJudgeStatus('Judge demo complete: service CI loaded at a constrained 4-runner baseline and every verdict recomputed live.', 'ok');
+    } catch (err) {
+      byId('judge-demo-card').hidden = false;
+      text(byId('judge-verdict'), 'The judge demo could not complete: ' + err.message);
+      setJudgeStatus('Judge demo failed cleanly: ' + err.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function renderAll() {
     renderReadout();
     renderMap();
@@ -854,6 +939,8 @@
       state.history = fixture ? fixture.history : null;
       state.watchPatterns = fixture ? fixture.watchPatterns : null;
       state.selected = null;
+      state.judgeFlaky = null;
+      state.judgePool = null;
       compute();
       renderParseState(result);
       renderAll();
@@ -975,11 +1062,15 @@
     ['input-pool', 'input-runs-day', 'input-days-month', 'input-rate-linux', 'input-rate-windows', 'input-rate-macos', 'input-sweep-max'].forEach(function (id) {
       el[id].addEventListener('input', function () {
         if (state.model) {
+          state.judgeFlaky = null;
+          state.judgePool = null;
           compute();
           renderAll();
         }
       });
     });
+
+    byId('judge-demo-run').addEventListener('click', runJudgeDemo);
 
     byId('btn-insights-export').addEventListener('click', function () {
       if (!state.insights) return;

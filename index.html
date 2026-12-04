@@ -44,7 +44,37 @@
 
   <main id="main">
     <section class="readout" aria-label="Summary readout">
-      <p class="panel-lede">CI feedback is hard to improve when queue time, flaky retries and runner spend hide inside separate workflow views.</p>
+      <div class="judge-demo" aria-labelledby="judge-demo-title">
+        <div class="judge-demo-copy">
+          <h2 id="judge-demo-title">Prove the bottleneck in one click</h2>
+          <p class="panel-lede judge-problem">CI feedback is hard to improve when queue time, flaky retries and runner spend hide inside separate workflow views.</p>
+        </div>
+        <div class="judge-demo-action">
+          <button type="button" class="btn judge-demo-button" id="judge-demo-run" aria-label="Run the 30 second judge demo" aria-describedby="judge-demo-status">Run 30s Judge Demo</button>
+          <p class="judge-demo-status" id="judge-demo-status" role="status" aria-live="polite">Ready to load the bottlenecked service CI fixture.</p>
+        </div>
+        <div class="judge-demo-card" id="judge-demo-card" aria-live="polite" hidden>
+          <h3>Live bottleneck verdict</h3>
+          <dl class="judge-facts">
+            <div>
+              <dt>Critical path</dt>
+              <dd id="judge-critical">Waiting for run</dd>
+            </div>
+            <div>
+              <dt>Flaky job</dt>
+              <dd id="judge-flaky">Waiting for run</dd>
+            </div>
+            <div>
+              <dt>Runner pool sweep</dt>
+              <dd id="judge-pool">Waiting for run</dd>
+            </div>
+            <div>
+              <dt>Time saved verdict</dt>
+              <dd id="judge-verdict">Waiting for run</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
       <div class="readout-grid">
         <div class="readout-cell">
           <p class="readout-label">Wall clock per run</p>
@@ -402,7 +432,7 @@
   </footer>
 
   <noscript>
-    <p style="max-width:60ch;margin:2rem auto;padding:1rem;border:1px solid #657077;font-family:monospace">
+    <p class="noscript-warning">
       PipelinePulse computes everything in the browser with JavaScript. Enable JavaScript to run the studio; there is no server and no network call.
     </p>
   </noscript>
